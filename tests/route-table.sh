@@ -55,6 +55,30 @@ check safari    "$s" http://localhost:3000/ AX_DEBUG=0
 check everyday  "$s" https://example.com/ AX_PROFILE=/tmp/p
 check everyday  "$s" https://example.com/ TSUJI_EVERYDAY=chrome
 check safari    "$c" https://example.com/ TSUJI_EVERYDAY=safari
+# chrome_hosts: those hosts go to the person's own Chrome, work_hosts in the work profile, the rest personal; Safari keeps the rest.
+cat > "$tmp/chrome" <<'CONF'
+debug_hosts=*.example.ts.net
+app_host=app.example.ts.net
+app_id=x
+everyday=safari
+chrome_hosts=ext.example.com *.example.dev docs.example.org
+work_hosts=*.example.dev
+chrome_work_profile=Default
+chrome_personal_profile=Profile 2
+CONF
+h="$tmp/chrome"
+check chrome-personal "$h" https://ext.example.com/a
+check chrome-personal "$h" https://docs.example.org:8443/
+check chrome-work     "$h" https://mail.example.dev/inbox
+check chrome-work     "$h" https://user@mail.example.dev/
+check safari          "$h" https://example.dev.evil.com/
+check safari          "$h" https://other.example.com/
+check safari          "$h" --activate
+check debug           "$h" https://box.example.ts.net/
+check app             "$h" https://app.example.ts.net/now
+check everyday        "$h" https://ext.example.com/a AX_PROFILE=/tmp/p
+check debug           "$h" https://ext.example.com/a AX_DEBUG=1
+check safari          "$s" https://mail.example.dev/
 # No config: loopback and *.localhost are debug, everything else everyday, no app route.
 check debug     "$none" http://localhost:3000/
 check everyday  "$none" https://box.example.ts.net/

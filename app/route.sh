@@ -10,6 +10,9 @@
 # Chosen on the link's actual host (so http://localhost.example.com or http://localhost@example.com stay public):
 #   app       app_host: an installed Chrome app (app_id) window in the debug Chrome (reuse an open one, else launch the app)
 #   debug     loopback, *.localhost, and every debug_hosts pattern: the debug Chrome (DevTools on a random localhost port)
+#   chrome-work, chrome-personal
+#             every chrome_hosts pattern (sites an extension ties to Chrome): the person's own Chrome (its default user data dir),
+#             in the profile named by chrome_work_profile when the host also matches a work_hosts pattern, else chrome_personal_profile
 #   safari    with everyday=safari, every other http/https link and --activate: Safari (it picks its own profile)
 #   everyday  everything else (and chrome:// urls): the everyday Chrome, full accessibility on, no DevTools port
 #
@@ -21,6 +24,11 @@
 #   debug_hosts       more host patterns for the debug Chrome, space-separated shell globs, e.g. *.example.ts.net (default none)
 #   app_host, app_id  one host opened as an installed Chrome app; the app route is off unless both are set
 #   everyday          chrome or safari: who takes public links                     (default chrome; TSUJI_EVERYDAY overrides)
+#   chrome_hosts      host patterns for the person's own Chrome, space-separated shell globs                  (default none)
+#   work_hosts        host patterns that are work: in Chrome they get chrome_work_profile                    (default none)
+#   chrome_work_profile, chrome_personal_profile
+#                     Chrome profile directory names, as in Local State's profile.info_cache, e.g. Default, Profile 2
+#                     (default Default for both; set both to split work from personal)
 # AX_DEBUG=1 forces debug, AX_DEBUG=0 forces the public route, AX_PROFILE picks another Chrome profile dir (and so Chrome).
 # TSUJI_DRY=1 prints "<route> <url>" and touches nothing (the tests use it).
 set -e
@@ -29,7 +37,17 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 state_dir="$HOME/.local/state/tsuji" debug_profile=chrome-profile-debug everyday_profile=chrome-profile
 debug_hosts="" app_host="" app_id="" everyday=chrome
+chrome_hosts="" work_hosts="" chrome_work_profile=Default chrome_personal_profile=Default
 front() { echo "front $1"; }
+# host_in PATTERNS: is $host (with or without a port) one of the space-separated shell globs?
+host_in() {
+  set -f
+  for p in $1; do
+    # shellcheck disable=SC2254 # the pattern is meant to glob
+    case "$host" in $p|$p:*) set +f; return 0 ;; esac
+  done
+  set +f; return 1
+}
 conf="${TSUJI_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/tsuji/config}"
 if [ -r "$conf" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
@@ -43,6 +61,10 @@ if [ -r "$conf" ]; then
       app_host) app_host="$v" ;;
       app_id) app_id="$v" ;;
       everyday) everyday="$v" ;;
+      chrome_hosts) chrome_hosts="$v" ;;
+      work_hosts) work_hosts="$v" ;;
+      chrome_work_profile) chrome_work_profile="$v" ;;
+      chrome_personal_profile) chrome_personal_profile="$v" ;;
     esac
   done < "$conf"
 fi
@@ -55,13 +77,7 @@ case "$url" in
     debug_host=""
     case "$host" in
       127.0.0.1|127.0.0.1:*|localhost|localhost:*|\[::1\]|\[::1\]:*|*.localhost|*.localhost:*) debug_host=1 ;;
-      *)
-        set -f
-        for p in $debug_hosts; do
-          # shellcheck disable=SC2254 # the pattern is meant to glob
-          case "$host" in $p|$p:*) debug_host=1; break ;; esac
-        done
-        set +f ;;
+      *) if host_in "$debug_hosts"; then debug_host=1; fi ;;
     esac
     [ -z "$debug_host" ] || [ "${AX_DEBUG:-}" = 0 ] || AX_DEBUG=1 ;;
 esac
@@ -69,6 +85,8 @@ esac
 everyday="${TSUJI_EVERYDAY:-$everyday}"
 if [ -n "$app_id" ] && [ -n "$app_host" ] && [ "$host" = "$app_host" ]; then route=app
 elif [ -n "${AX_DEBUG:-}" ]; then route=debug
+elif [ -n "$host" ] && [ -z "${AX_PROFILE:-}" ] && host_in "$chrome_hosts"; then
+  if host_in "$work_hosts"; then route=chrome-work; else route=chrome-personal; fi
 elif [ "$everyday" != safari ] || [ -n "${AX_PROFILE:-}" ]; then route=everyday
 else
   case "$url" in http://*|https://*|--activate) route=safari ;; *) route=everyday ;; esac
@@ -81,6 +99,14 @@ if [ "$route" = safari ]; then
   pid=$(pgrep -x Safari | head -1 || true)
   [ -z "$pid" ] || front "$pid"
   echo "Safari has it (Safari picks the profile)" >&2; exit 0
+fi
+
+if [ "$route" = chrome-work ] || [ "$route" = chrome-personal ]; then
+  # The person's own Chrome: no --user-data-dir, so its default one. Running, it takes the url in the named profile's window
+  # (opening one if that profile has none); not running, it starts in that profile. Signing in and sync stay the person's.
+  if [ "$route" = chrome-work ]; then prof="$chrome_work_profile"; else prof="$chrome_personal_profile"; fi
+  open -na "Google Chrome" --args --profile-directory="$prof" "$url"
+  echo "Chrome profile $prof has it" >&2; exit 0
 fi
 
 dprof="$state_dir/$debug_profile"
