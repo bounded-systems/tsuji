@@ -1,0 +1,26 @@
+name: check
+
+# The route table and shellcheck (nix flake check), and an evaluation of the macOS app package, on our own Linux runner.
+# Nothing here runs on a GitHub-hosted runner. The runner holds no secret, and this job needs none.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: [self-hosted, linux-x64, nix-eval, pr-untrusted]
+    timeout-minutes: 20
+    steps:
+      # SHA-pinned, the same actions/checkout pin home uses
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: nix flake check
+        run: nix flake check --max-jobs 2 --cores 2 -L
+      - name: the macOS package evaluates
+        run: nix eval --raw .#packages.aarch64-darwin.tsuji.drvPath
