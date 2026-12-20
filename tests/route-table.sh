@@ -1,8 +1,13 @@
 #!/bin/sh
-# route-table.sh [route.sh]: every row is a link and the route it must take. Runs route.sh with TSUJI_DRY=1, so nothing launches;
-# runs anywhere with a POSIX sh (the flake runs it on Linux in CI). The hosts are placeholders, read from fixture configs.
+# route-table.sh [route.sh | command...]: every row is a link and the route it must take. Runs route.sh with TSUJI_DRY=1, so
+# nothing launches; runs anywhere with a POSIX sh (the flake runs it on Linux in CI). The hosts are placeholders, read from
+# fixture configs. Given a command instead of a .sh file (`route-table.sh tsuji route`), it checks that command against the
+# same table, so the Rust core (core/) and route.sh must agree on every row.
 set -u
-route="${1:-$(dirname "$0")/../app/route.sh}"
+case "${1:-}" in
+  ''|*.sh) run="sh ${1:-$(dirname "$0")/../app/route.sh}" ;;
+  *) run="$*" ;;
+esac
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 none="$tmp/none"   # no such file: every key at its default
 cat > "$tmp/config" <<'CONF'
@@ -17,7 +22,8 @@ printf 'debug_hosts=*.example.ts.net\napp_host=app.example.ts.net\neveryday=chro
 fail=0
 check() { # <want> <config> <url> [VAR=value ...]
   want=$1 conf=$2 url=$3; shift 3
-  got=$(env -u AX_DEBUG -u AX_PROFILE -u TSUJI_EVERYDAY "$@" TSUJI_CONFIG="$conf" TSUJI_DRY=1 sh "$route" "$url" | cut -d' ' -f1)
+  # shellcheck disable=SC2086 # $run is a command and its arguments, split on purpose
+  got=$(env -u AX_DEBUG -u AX_PROFILE -u TSUJI_EVERYDAY "$@" TSUJI_CONFIG="$conf" TSUJI_DRY=1 $run "$url" | cut -d' ' -f1)
   if [ "$got" = "$want" ]; then echo "ok   $want  $url ${conf##*/} $*"; else echo "FAIL $url ${conf##*/} $*: want $want, got $got"; fail=1; fi
 }
 c="$tmp/config"

@@ -1,0 +1,14 @@
+[package]
+name = "tsuji-core"
+version = "0.1.0"
+edition = "2021"
+description = "tsuji's router: which browser a link goes to, decided without launching anything"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "tsuji"
+path = "src/main.rs"

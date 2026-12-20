@@ -11,6 +11,10 @@ it sends each to the right Chrome and brings that Chrome forward.
 - **App** (`app/tsuji.swift`): no Dock icon, stays running. It runs the route and raises whatever pid the route prints as
   `front <pid>`, with `NSRunningApplication.activate`. No Apple Events, no Automation grant. Logs go to `~/Library/Logs/tsuji.log`.
 
+- **Core** (`core/`, Rust): the same decision as the route, with nothing launched. `tsuji route <url>` prints `<route> <url>`,
+  as `TSUJI_DRY=1 app/route.sh <url>` does, and `tests/route-table.sh` checks both against one table. The app does not use it
+  yet; the macOS shell moves onto it next (see the design note).
+
 **It holds no TCC grant.** It needs none.
 
 ## Config
@@ -34,8 +38,9 @@ without launching anything.
 
 ## Build, test
 
-    nix flake check                       # route table + shellcheck (Linux too); the app bundle on macOS
+    nix flake check                       # route table (route.sh and core), core tests, clippy, shellcheck (Linux too); the app bundle on macOS
     sh tests/route-table.sh               # the route table alone, nothing launched
+    nix run .#tsuji-core -- route <url>   # where the core sends a link
     sh app/build-app.sh                   # dry run: what --apply would do
     sh app/build-app.sh --apply           # ~/Applications/Tsuji.app, ad hoc signed, registered
 
