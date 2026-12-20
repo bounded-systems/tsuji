@@ -13,6 +13,9 @@ permissions:
 
 jobs:
   check:
+    # This repo is public: a pull request from a fork must never run on our self-hosted runner.
+    # Only pushes and pull requests whose head branch is in this repo run here.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux-x64, nix-eval, pr-untrusted]
     timeout-minutes: 20
     steps:
