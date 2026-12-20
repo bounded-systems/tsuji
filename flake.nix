@@ -17,13 +17,25 @@
       coreFor = pkgs:
         let
           craneLib = crane.mkLib pkgs;
-          args = { pname = "tsuji-core"; version = "0.1.0"; src = craneLib.cleanCargoSource ./.; strictDeps = true; };
+          args = {
+            pname = "tsuji-core"; version = "0.1.0"; src = craneLib.cleanCargoSource ./.; strictDeps = true;
+            cargoExtraArgs = "--locked --features bindgen";
+          };
           cargoArtifacts = craneLib.buildDepsOnly args;
+          dylib = "libtsuji_core${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}";
         in
         {
+          # bin/tsuji (the CLI), lib/libtsuji_core.a (what a Swift shell links) and swift/ (the uniffi bindings: tsuji_core.swift,
+          # tsuji_coreFFI.h, tsuji_coreFFI.modulemap), generated from the built library so they always match it.
           cli = craneLib.buildPackage (args // {
             inherit cargoArtifacts;
             doCheck = false; # `checks.core-test` runs them
+            postInstall = ''
+              mkdir -p $out/lib $out/swift
+              cp target/release/libtsuji_core.a $out/lib/
+              $out/bin/uniffi-bindgen generate --library target/release/${dylib} --language swift --out-dir $out/swift
+              rm $out/bin/uniffi-bindgen
+            '';
             meta.mainProgram = "tsuji";
             meta.license = lib.licenses.mit;
           });
@@ -38,15 +50,22 @@
       # The app bundle, unsigned past the linker's ad hoc signature: $out/Applications/Tsuji.app.
       # app/build-app.sh copies it out of the store and signs it (ad hoc by default).
       # tsuji-core: the router alone, `tsuji route <url>`, on every system.
-      packages = lib.recursiveUpdate (forAll systems (pkgs: { tsuji-core = (coreFor pkgs).cli; })) (forAll darwin (pkgs: rec {
+      packages = lib.recursiveUpdate (forAll systems (pkgs: { tsuji-core = (coreFor pkgs).cli; })) (forAll darwin (pkgs:
+        let core = (coreFor pkgs).cli; in
+        rec {
         tsuji = pkgs.swiftPackages.stdenv.mkDerivation {
           pname = "tsuji";
           version = "0.1.0";
           inherit src;
           nativeBuildInputs = [ pkgs.swift ];
+          buildInputs = [ pkgs.libiconv ];
+          # The app's file is main.swift here: with the bindings beside it, only a file of that name may hold top-level code.
           buildPhase = ''
             runHook preBuild
-            swiftc -O -o tsuji app/tsuji.swift
+            cp app/tsuji.swift main.swift
+            swiftc -O -o tsuji main.swift ${core}/swift/tsuji_core.swift \
+              -Xcc -fmodule-map-file=${core}/swift/tsuji_coreFFI.modulemap -I ${core}/swift \
+              ${core}/lib/libtsuji_core.a
             runHook postBuild
           '';
           installPhase = ''
@@ -70,12 +89,8 @@
       checks = forAll systems (pkgs:
         let core = coreFor pkgs; in
         {
+          # The route table, run against the Rust core's CLI.
           route-table = pkgs.runCommand "tsuji-route-table" { nativeBuildInputs = [ pkgs.coreutils ]; } ''
-            sh ${src}/tests/route-table.sh ${src}/app/route.sh
-            touch $out
-          '';
-          # The same table, run against the Rust core: route.sh and the core must agree on every row.
-          core-route-table = pkgs.runCommand "tsuji-core-route-table" { nativeBuildInputs = [ pkgs.coreutils ]; } ''
             sh ${src}/tests/route-table.sh ${lib.getExe core.cli} route
             touch $out
           '';

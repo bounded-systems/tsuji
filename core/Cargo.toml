@@ -7,8 +7,23 @@ license = "MIT"
 publish = false
 
 [lib]
+name = "tsuji_core"
 path = "src/lib.rs"
+# lib for the CLI and tests, staticlib for the Swift shells to link, cdylib for uniffi-bindgen to read the interface from.
+crate-type = ["lib", "staticlib", "cdylib"]
 
 [[bin]]
 name = "tsuji"
 path = "src/main.rs"
+
+# Writes the Swift bindings: uniffi-bindgen generate --library libtsuji_core.dylib --language swift --out-dir DIR
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+uniffi = "0.29"
