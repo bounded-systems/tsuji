@@ -8,7 +8,7 @@ it sends each to the right Chrome and brings that Chrome forward.
   - loopback, `*.localhost`, and each `debug_hosts` pattern → the debug Chrome (DevTools on a random localhost port).
   - everything else → the everyday Chrome, full accessibility on, no DevTools port; or, with `everyday=safari`, every public
     link goes to Safari (which picks its own profile) and only `chrome://` urls stay in Chrome.
-- **App** (`app/tsuji.swift`): no Dock icon, stays running. It runs the route and raises whatever pid the route prints as
+- **App** (`src/`, Rust on objc2): no Dock icon, stays running. It runs the route and raises whatever pid the route prints as
   `front <pid>`, with `NSRunningApplication.activate`. No Apple Events, no Automation grant. Logs go to `~/Library/Logs/tsuji.log`.
 
 **It holds no TCC grant.** It needs none.
