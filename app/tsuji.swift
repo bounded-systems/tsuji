@@ -1,5 +1,5 @@
-// tsuji (辻, "crossroads"): an http/https handler. macOS hands it every web link (and .html file); it asks its bundled
-// route.sh which Chrome takes it, and brings that Chrome forward.
+// tsuji (辻, "crossroads"): an http/https handler. macOS hands it every web link (and .html file); it asks the Rust core
+// (core/, linked in through uniffi) which browser takes it, has its bundled route.sh open it there, and brings that browser forward.
 //
 // Raising a window is NSRunningApplication.activate, the same call bs-helpers' bs-front makes: no Apple Events, no Automation grant
 // (a route through System Events would need one). route.sh prints "front <pid>" on stdout for that; its other output,
@@ -24,14 +24,27 @@ func logLine(_ s: String) {
     h.closeFile()
 }
 
-// Run route.sh for one link; raise every pid it names. `done` runs on the main queue when the route has finished.
+// The word route.sh takes for each of the core's routes.
+func routeName(_ r: Route) -> String {
+    switch r {
+    case .app: return "app"
+    case .debug: return "debug"
+    case .safari: return "safari"
+    case .everyday: return "everyday"
+    }
+}
+
+// Ask the Rust core where one link goes, then run route.sh to open it there; raise every pid it names. `done` runs on the main
+// queue when the route has finished.
 func route(_ arg: String, done: @escaping (Int32) -> Void = { _ in }) {
     guard let script = Bundle.main.url(forResource: "route", withExtension: "sh") else {
         logLine("no route.sh in \(Bundle.main.bundlePath)"); done(1); return
     }
+    let decided = routeName(routeLink(url: arg))
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/bin/sh")
     p.arguments = [script.path, arg]
+    p.environment = ProcessInfo.processInfo.environment.merging(["TSUJI_ROUTE": decided]) { $1 }
     let out = Pipe(), err = Pipe()
     p.standardOutput = out
     p.standardError = err
@@ -47,7 +60,7 @@ func route(_ arg: String, done: @escaping (Int32) -> Void = { _ in }) {
             }
             let trimmed = noise.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { logLine("\(arg): \(trimmed)") }
-            if proc.terminationStatus != 0 { logLine("\(arg): route exited \(proc.terminationStatus)") }
+            if proc.terminationStatus != 0 { logLine("\(arg): route \(decided) exited \(proc.terminationStatus)") }
             done(proc.terminationStatus)
         }
     }

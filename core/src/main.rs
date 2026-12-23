@@ -1,5 +1,5 @@
 //! `tsuji route [url]`: print where a link goes, as `<route> <url>`, and launch nothing.
-//! The output is the same line `TSUJI_DRY=1 app/route.sh <url>` prints, so tests/route-table.sh checks both.
+//! tests/route-table.sh checks it against the route table.
 
 use std::process::ExitCode;
 
