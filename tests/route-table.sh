@@ -10,9 +10,10 @@ cat > "$tmp/config" <<'CONF'
 debug_hosts=*.example.ts.net *.internal.test
 app_host=app.example.ts.net
 app_id=abcdefghijklmnopabcdefghijklmnop
+everyday=chrome
 not_a_key=ignored
 CONF
-printf 'debug_hosts=*.example.ts.net\napp_host=app.example.ts.net\n' > "$tmp/no-id"
+printf 'debug_hosts=*.example.ts.net\napp_host=app.example.ts.net\neveryday=chrome\n' > "$tmp/no-id"
 fail=0
 check() { # <want> <config> <url> [VAR=value ...]
   want=$1 conf=$2 url=$3; shift 3
@@ -55,8 +56,9 @@ check safari    "$s" http://localhost:3000/ AX_DEBUG=0
 check everyday  "$s" https://example.com/ AX_PROFILE=/tmp/p
 check everyday  "$s" https://example.com/ TSUJI_EVERYDAY=chrome
 check safari    "$c" https://example.com/ TSUJI_EVERYDAY=safari
-# No config: loopback and *.localhost are debug, everything else everyday, no app route.
+# No config: loopback and *.localhost are debug, everything else Safari (the default), no app route.
 check debug     "$none" http://localhost:3000/
-check everyday  "$none" https://box.example.ts.net/
-check everyday  "$none" https://app.example.ts.net/now
+check safari    "$none" https://box.example.ts.net/
+check safari    "$none" https://app.example.ts.net/now
+check everyday  "$none" https://example.com/ TSUJI_EVERYDAY=chrome
 exit $fail

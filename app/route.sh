@@ -10,8 +10,8 @@
 # Chosen on the link's actual host (so http://localhost.example.com or http://localhost@example.com stay public):
 #   app       app_host: an installed Chrome app (app_id) window in the debug Chrome (reuse an open one, else launch the app)
 #   debug     loopback, *.localhost, and every debug_hosts pattern: the debug Chrome (DevTools on a random localhost port)
-#   safari    with everyday=safari, every other http/https link and --activate: Safari (it picks its own profile)
-#   everyday  everything else (and chrome:// urls): the everyday Chrome, full accessibility on, no DevTools port
+#   safari    with everyday=safari (the default), every other http/https link and --activate: Safari (it picks its own profile)
+#   everyday  chrome:// urls, and with everyday=chrome everything else: the everyday Chrome, full accessibility on, no DevTools port
 #
 # Settings come from a key=value file, ${TSUJI_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/tsuji/config}. It is read, never sourced;
 # unknown keys and # comments are ignored, and with no file every key has its default:
@@ -20,7 +20,7 @@
 #   everyday_profile  the everyday Chrome's profile dir in state_dir  (default chrome-profile)
 #   debug_hosts       more host patterns for the debug Chrome, space-separated shell globs, e.g. *.example.ts.net (default none)
 #   app_host, app_id  one host opened as an installed Chrome app; the app route is off unless both are set
-#   everyday          chrome or safari: who takes public links                     (default chrome; TSUJI_EVERYDAY overrides)
+#   everyday          chrome or safari: who takes public links                     (default safari; TSUJI_EVERYDAY overrides)
 # AX_DEBUG=1 forces debug, AX_DEBUG=0 forces the public route, AX_PROFILE picks another Chrome profile dir (and so Chrome).
 # TSUJI_DRY=1 prints "<route> <url>" and touches nothing (the tests use it).
 set -e
@@ -28,7 +28,7 @@ url="${1:-chrome://newtab/}"
 here=$(cd "$(dirname "$0")" && pwd)
 
 state_dir="$HOME/.local/state/tsuji" debug_profile=chrome-profile-debug everyday_profile=chrome-profile
-debug_hosts="" app_host="" app_id="" everyday=chrome
+debug_hosts="" app_host="" app_id="" everyday=safari
 front() { echo "front $1"; }
 conf="${TSUJI_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/tsuji/config}"
 if [ -r "$conf" ]; then
