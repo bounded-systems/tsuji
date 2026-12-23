@@ -1,15 +1,24 @@
 //! tsuji's router: given a link, the config file and the environment, which browser takes it.
 //!
-//! This is `app/route.sh`'s decision, line for line, and nothing else: it reads, it never launches. tests/route-table.sh holds the
-//! table both must agree on. The launching half stays in route.sh until the macOS shell moves onto this crate.
+//! It decides and never launches: the shells (the macOS app, later iOS) call [`route_link`] through uniffi and do the opening;
+//! app/route.sh opens what it is told. tests/route-table.sh holds the table the decision must keep.
 
 use std::collections::HashMap;
 
-/// What route.sh opens when it gets no argument.
+uniffi::setup_scaffolding!();
+
+/// What a link with no argument opens.
 pub const DEFAULT_URL: &str = "chrome://newtab/";
 
+/// The shells' one entry point: where `url` goes, under the config file and this process's environment.
+#[uniffi::export]
+pub fn route_link(url: String) -> Route {
+    let env = Env::from_process();
+    decide(&url, &Config::load(&env), &env)
+}
+
 /// Where a link goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Route {
     /// An installed Chrome app's window in the debug Chrome (`app_host`, `app_id`).
     App,
@@ -22,7 +31,7 @@ pub enum Route {
 }
 
 impl Route {
-    /// The word route.sh prints for it.
+    /// Its name, as `tsuji route` prints it and route.sh takes it in `TSUJI_ROUTE`.
     pub fn as_str(self) -> &'static str {
         match self {
             Route::App => "app",
@@ -33,7 +42,7 @@ impl Route {
     }
 }
 
-/// The settings route.sh reads from its key=value file. Every key has route.sh's default.
+/// The settings in tsuji's key=value config file, each with its default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub state_dir: String,
@@ -62,7 +71,7 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Reads key=value lines as route.sh does: split at the first `=`, the value kept raw, the last one winning.
+    /// Reads key=value lines as route.sh always has: split at the first `=`, the value kept raw, the last one winning.
     /// Lines with no `=`, `#` comments and unknown keys change nothing.
     pub fn parse(text: &str) -> Config {
         let mut c = Config::default();
@@ -141,7 +150,7 @@ pub fn is_debug_host(host: &str, debug_hosts: &str) -> bool {
             .any(|p| glob(p, host) || glob(&format!("{p}:*"), host))
 }
 
-/// route.sh's decision. In order: the app host (with both `app_host` and `app_id` set), then the debug Chrome (a debug host, or
+/// The decision. In order: the app host (with both `app_host` and `app_id` set), then the debug Chrome (a debug host, or
 /// `AX_DEBUG` set and not `0`; `AX_DEBUG=0` sends a debug host public), then the everyday Chrome (`everyday` is not `safari`, or
 /// `AX_PROFILE` is set), then Safari for http/https links and `--activate`. Anything else (`chrome://`) is the everyday Chrome.
 pub fn decide(url: &str, config: &Config, env: &Env) -> Route {

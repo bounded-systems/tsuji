@@ -1,34 +1,29 @@
 #!/bin/sh
-# route.sh <url> | --activate: where one link goes. tsuji runs this from its bundle (Contents/Resources) for every http/https link
-# and .html file handed to it, and once with --activate when it is reopened with no link.
+# TSUJI_ROUTE=<route> route.sh <url> | --activate: opens one link where tsuji decided. tsuji runs this from its bundle
+# (Contents/Resources) for every http/https link and .html file handed to it, and once with --activate when it is reopened with no
+# link. Where a link goes is decided by the Rust core (core/, `tsuji route <url>` prints it); this script only opens it:
+#   app       an installed Chrome app (app_id) window in the debug Chrome (reuse an open one, else launch the app)
+#   debug     the debug Chrome (DevTools on a random localhost port)
+#   safari    Safari (it picks its own profile)
+#   everyday  the everyday Chrome, full accessibility on, no DevTools port
 #
 # It never brings a window forward itself (that would need Apple Events and an Automation grant). Instead it prints
 #   front <pid>
-# on stdout, and tsuji raises that process in-process with NSRunningApplication.activate. Every other line goes to stderr. Run by
-# hand, nothing raises the window; the link still opens.
+# on stdout, and tsuji raises that process in-process with NSRunningApplication.activate. Every other line goes to stderr.
 #
-# Chosen on the link's actual host (so http://localhost.example.com or http://localhost@example.com stay public):
-#   app       app_host: an installed Chrome app (app_id) window in the debug Chrome (reuse an open one, else launch the app)
-#   debug     loopback, *.localhost, and every debug_hosts pattern: the debug Chrome (DevTools on a random localhost port)
-#   safari    with everyday=safari (the default), every other http/https link and --activate: Safari (it picks its own profile)
-#   everyday  chrome:// urls, and with everyday=chrome everything else: the everyday Chrome, full accessibility on, no DevTools port
-#
-# Settings come from a key=value file, ${TSUJI_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/tsuji/config}. It is read, never sourced;
-# unknown keys and # comments are ignored, and with no file every key has its default:
+# It reads these keys of the config file the core reads, ${TSUJI_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/tsuji/config} (read,
+# never sourced; other keys and # comments are ignored):
 #   state_dir         where the Chrome profiles live                  (default ~/.local/state/tsuji)
 #   debug_profile     the debug Chrome's profile dir in state_dir     (default chrome-profile-debug)
 #   everyday_profile  the everyday Chrome's profile dir in state_dir  (default chrome-profile)
-#   debug_hosts       more host patterns for the debug Chrome, space-separated shell globs, e.g. *.example.ts.net (default none)
-#   app_host, app_id  one host opened as an installed Chrome app; the app route is off unless both are set
-#   everyday          chrome or safari: who takes public links                     (default safari; TSUJI_EVERYDAY overrides)
-# AX_DEBUG=1 forces debug, AX_DEBUG=0 forces the public route, AX_PROFILE picks another Chrome profile dir (and so Chrome).
-# TSUJI_DRY=1 prints "<route> <url>" and touches nothing (the tests use it).
+#   app_host, app_id  the host opened as an installed Chrome app
+# AX_PROFILE picks another Chrome profile dir.
 set -e
 url="${1:-chrome://newtab/}"
 here=$(cd "$(dirname "$0")" && pwd)
 
 state_dir="$HOME/.local/state/tsuji" debug_profile=chrome-profile-debug everyday_profile=chrome-profile
-debug_hosts="" app_host="" app_id="" everyday=safari
+app_host="" app_id=""
 front() { echo "front $1"; }
 conf="${TSUJI_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/tsuji/config}"
 if [ -r "$conf" ]; then
@@ -39,41 +34,18 @@ if [ -r "$conf" ]; then
       state_dir) state_dir="$v" ;;
       debug_profile) debug_profile="$v" ;;
       everyday_profile) everyday_profile="$v" ;;
-      debug_hosts) debug_hosts="$v" ;;
       app_host) app_host="$v" ;;
       app_id) app_id="$v" ;;
-      everyday) everyday="$v" ;;
     esac
   done < "$conf"
 fi
 case "$state_dir" in \~/*) state_dir="$HOME/${state_dir#\~/}" ;; esac
 
-host=""
-case "$url" in
-  http://*|https://*)
-    host="${url#*://}"; host="${host%%[/?#\\]*}"; host="${host##*@}"
-    debug_host=""
-    case "$host" in
-      127.0.0.1|127.0.0.1:*|localhost|localhost:*|\[::1\]|\[::1\]:*|*.localhost|*.localhost:*) debug_host=1 ;;
-      *)
-        set -f
-        for p in $debug_hosts; do
-          # shellcheck disable=SC2254 # the pattern is meant to glob
-          case "$host" in $p|$p:*) debug_host=1; break ;; esac
-        done
-        set +f ;;
-    esac
-    [ -z "$debug_host" ] || [ "${AX_DEBUG:-}" = 0 ] || AX_DEBUG=1 ;;
+route="${TSUJI_ROUTE:-}"
+case "$route" in
+  app|debug|safari|everyday) ;;
+  *) echo "route.sh opens what tsuji decided (TSUJI_ROUTE=app|debug|safari|everyday); run tsuji --route <url>" >&2; exit 2 ;;
 esac
-[ "${AX_DEBUG:-}" = 0 ] && AX_DEBUG=
-everyday="${TSUJI_EVERYDAY:-$everyday}"
-if [ -n "$app_id" ] && [ -n "$app_host" ] && [ "$host" = "$app_host" ]; then route=app
-elif [ -n "${AX_DEBUG:-}" ]; then route=debug
-elif [ "$everyday" != safari ] || [ -n "${AX_PROFILE:-}" ]; then route=everyday
-else
-  case "$url" in http://*|https://*|--activate) route=safari ;; *) route=everyday ;; esac
-fi
-if [ -n "${TSUJI_DRY:-}" ]; then echo "$route $url"; exit 0; fi
 
 if [ "$route" = safari ]; then
   # Which Safari profile gets it is Safari's own choice: nothing outside Apple Events names a profile.
