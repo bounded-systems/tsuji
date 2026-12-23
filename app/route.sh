@@ -94,8 +94,21 @@ if [ "$route" = app ]; then
   dpid=$(browser_pid "$dprof")
   dport=""; [ -z "$dpid" ] || dport=$(devtools_port "$dpid")
   bun="${TSUJI_BUN:-$HOME/.nix-profile/bin/bun}"
-  if [ -n "$dport" ] && [ -x "$bun" ] && "$bun" "$here/app-reuse.ts" "$dport" "$url" "$app_host"; then front "$dpid"; exit 0; fi
-  exec open -na "Google Chrome" --args --user-data-dir="$dprof" --app-id="$app_id" --app-launch-url-for-shortcuts-menu-item="$url"
+  if [ -n "$dport" ] && [ -x "$bun" ] && "$bun" "$here/app-reuse.ts" "$dport" "$url" "$app_host"; then
+    front "$dpid"; echo "app window in the debug Chrome (pid $dpid, port $dport) has it" >&2; exit 0
+  fi
+  # Launch with the debug route's flags. Without --remote-debugging-port the debug Chrome this starts has no DevTools port, so no
+  # later link can reuse its app window: each one goes to `open -na` against a port-less Chrome, and the link can vanish. A stale
+  # DevToolsActivePort left by an earlier Chrome would point the next reuse at a dead port.
+  if [ -n "$dpid" ] && [ -z "$dport" ]; then
+    echo "debug Chrome (pid $dpid) has no DevTools port: it gets the link, but its app window cannot be reused until it restarts" >&2
+  fi
+  [ -n "$dport" ] || rm -f "$dprof/DevToolsActivePort"
+  mkdir -p "$dprof"
+  open -na "Google Chrome" --args --user-data-dir="$dprof" --remote-debugging-port=0 --force-renderer-accessibility=complete \
+    --no-first-run --no-default-browser-check --app-id="$app_id" --app-launch-url-for-shortcuts-menu-item="$url"
+  [ -z "$dpid" ] || front "$dpid"
+  echo "app launched in the debug Chrome" >&2; exit 0
 fi
 
 if [ "$route" = debug ]; then profile="${AX_PROFILE:-$dprof}"; else profile="${AX_PROFILE:-$state_dir/$everyday_profile}"; fi
