@@ -13,6 +13,9 @@ permissions:
 
 jobs:
   check:
+    # The repo is public, so a fork can open a pull request. A fork PR must not run on our self-hosted runner:
+    # it would execute the fork's code (nix flake check) there. Only same-repo branches and pushes to main run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux-x64, nix-eval, pr-untrusted]
     timeout-minutes: 20
     steps:
