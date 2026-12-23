@@ -104,10 +104,10 @@ impl Config {
         format!("{base}/tsuji/config")
     }
 
-    /// The file at [`Config::path`], or every default when it cannot be read.
+    /// The file at [`Config::path`], or every default when it cannot be read. A byte that is not UTF-8 spoils only its own line.
     pub fn load(env: &Env) -> Config {
-        std::fs::read_to_string(Config::path(env))
-            .map(|t| Config::parse(&t))
+        std::fs::read(Config::path(env))
+            .map(|b| Config::parse(&String::from_utf8_lossy(&b)))
             .unwrap_or_default()
     }
 }
@@ -117,8 +117,11 @@ impl Config {
 pub struct Env(HashMap<String, String>);
 
 impl Env {
+    /// This process's environment. A variable that is not UTF-8 is left out: `std::env::vars` would panic on it.
     pub fn from_process() -> Env {
-        Env(std::env::vars().collect())
+        Env(std::env::vars_os()
+            .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+            .collect())
     }
 
     pub fn from_pairs<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Env {

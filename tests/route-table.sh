@@ -64,4 +64,14 @@ check debug     "$none" http://localhost:3000/
 check safari    "$none" https://box.example.ts.net/
 check safari    "$none" https://app.example.ts.net/now
 check everyday  "$none" https://example.com/ TSUJI_EVERYDAY=chrome
+# The host is matched exactly as written: upper case and a trailing dot are not loopback, a backslash ends the host, and the
+# app host with a port is not the app.
+check safari    "$none" http://LOCALHOST/
+check safari    "$none" http://localhost./
+check safari    "$none" 'https://a.test\@localhost/'
+check debug     "$c" https://app.example.ts.net:8443/
+# Bytes that are not UTF-8, in the config or in an unrelated variable, change nothing else.
+printf '# \377\neveryday=chrome\n' > "$tmp/bytes"
+check everyday  "$tmp/bytes" https://example.com/
+check safari    "$none" https://example.com/ "OTHER=$(printf '\377')"
 exit $fail

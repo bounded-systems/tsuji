@@ -1,14 +1,14 @@
 # tsuji (`systems.bounded.tsuji`)
 
 辻 (tsuji, /tsɯdʑi/, two morae tsu-ji, "crossroads"): a macOS http/https handler. macOS hands it every web link and `.html` file;
-it sends each to the right Chrome and brings that Chrome forward.
+it sends each to the right browser and brings that browser forward.
 
 - **Core** (`core/`, Rust): decides where a link goes, by its real host, and launches nothing. `tsuji route <url>` prints
   `<route> <url>`; `tests/route-table.sh` holds the table it must keep. The app links it in through uniffi.
   - `app_host` → an installed Chrome app's window (`app_id`) in the debug Chrome.
   - loopback, `*.localhost`, and each `debug_hosts` pattern → the debug Chrome (DevTools on a random localhost port).
-  - everything else → Safari (which picks its own profile); only `chrome://` urls go to the everyday Chrome. With `everyday=chrome`,
-    every public link goes to the everyday Chrome instead, full accessibility on, no DevTools port.
+  - everything else → Safari (which picks its own profile); only `chrome://` urls and `.html` files go to the everyday
+    Chrome. With `everyday=chrome`, every public link goes to the everyday Chrome instead, full accessibility on, no DevTools port.
 - **Opener** (`app/route.sh`, bundled in `Contents/Resources`): opens the link where the core said (`TSUJI_ROUTE`); an open app
   window is reused through DevTools by `app-reuse.ts`.
 - **App** (`app/tsuji.swift`): no Dock icon, stays running. It asks the core, runs the opener and raises whatever pid it prints as
@@ -31,9 +31,9 @@ Safari.
     app_id=abcdefghijklmnopabcdefghijklmnop
     everyday=safari
 
-`state_dir` holds the Chrome profiles. The app route is off unless `app_host` and `app_id` are both set. `AX_DEBUG=1` or
-`AX_DEBUG=0` forces the debug or everyday Chrome, and `AX_PROFILE` picks another profile dir. `tsuji route <url>` prints the
-route without launching anything.
+`state_dir` holds the Chrome profiles. The app route is off unless `app_host` and `app_id` are both set. `AX_DEBUG=1` forces
+the debug Chrome. `AX_DEBUG=0` sends debug hosts where public links go. `AX_PROFILE` picks another Chrome profile dir, and public
+links then go to Chrome. The app host ignores both variables. `tsuji route <url>` prints the route without launching anything.
 
 ## Build, test
 

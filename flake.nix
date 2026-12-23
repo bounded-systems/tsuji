@@ -1,5 +1,5 @@
 {
-  description = "tsuji (辻, crossroads): a macOS http/https handler (systems.bounded.tsuji) that routes each link to the right Chrome";
+  description = "tsuji (辻, crossroads): a macOS http/https handler (systems.bounded.tsuji) that routes each link to the right browser";
 
   inputs.nixpkgs.url = "github:nixos/nixpkgs/nixpkgs-unstable";
   inputs.crane.url = "github:ipetkov/crane";
@@ -37,7 +37,7 @@
               rm $out/bin/uniffi-bindgen
             '';
             meta.mainProgram = "tsuji";
-            meta.license = lib.licenses.mit;
+            meta.license = [ lib.licenses.mit lib.licenses.mpl20 ]; # MPL-2.0 is uniffi, linked in
           });
           test = craneLib.cargoTest (args // { inherit cargoArtifacts; });
           clippy = craneLib.cargoClippy (args // {
@@ -80,7 +80,7 @@
             runHook postInstall
           '';
           meta.mainProgram = "tsuji";
-          meta.license = lib.licenses.mit;
+          meta.license = [ lib.licenses.mit lib.licenses.mpl20 ]; # MPL-2.0 is uniffi, linked in
           meta.platforms = lib.platforms.darwin;
         };
         default = tsuji;
