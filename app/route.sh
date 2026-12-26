@@ -9,7 +9,9 @@
 #
 # It never brings a window forward itself (that would need Apple Events and an Automation grant). Instead it prints
 #   front <pid>
-# on stdout, and tsuji raises that process in-process with NSRunningApplication.activate. Every other line goes to stderr.
+# on stdout, and tsuji raises that process in-process with NSRunningApplication.activate. Every other line goes to stderr, which
+# tsuji logs: the link's scheme and host (where_to), then what happened. The programs it runs get no stdout or stderr of tsuji's,
+# since an error from one of them can quote the link.
 #
 # It reads these keys of the config file the core reads, ${TSUJI_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/tsuji/config} (read,
 # never sourced; other keys and # comments are ignored):
@@ -19,12 +21,37 @@
 #   app_host, app_id  the host opened as an installed Chrome app
 # AX_PROFILE picks another Chrome profile dir.
 set -e
+exec 3>&2 4>&1 >/dev/null 2>&1   # 3: the log, 4: tsuji
 url="${1:-chrome://newtab/}"
+
+# The part of the link that is logged: http(s) scheme and host, or a fixed word. Never the user, port, path, query or fragment.
+where_to() (
+  LC_ALL=C
+  case "$url" in
+    --activate) echo "no link"; exit ;;
+    http://*|https://*) ;;
+    chrome://*) echo "chrome link"; exit ;;
+    /*|file:*) echo "file"; exit ;;
+    *) echo "other link"; exit ;;
+  esac
+  h="${url#*://}"
+  h="${h%%[/?#\\]*}"
+  h="${h##*@}"
+  case "$h" in
+    \[*\]*) h="${h%%\]*}"; h="${h#\[}"; case "$h" in ''|*[!0-9A-Fa-f:.]*) h="" ;; *) h="[$h]" ;; esac ;;
+    *) h="${h%%:*}"; case "$h" in *[!A-Za-z0-9._-]*) h="" ;; esac ;;
+  esac
+  if [ -n "$h" ] && [ "${#h}" -le 253 ]; then echo "${url%%://*}://$h"; else echo "${url%%://*} link, no plain host"; fi
+)
+where=$(where_to)
+say() { echo "$where: $1" >&3; }
+trap 'st=$?; [ "$st" -eq 0 ] || say "route ${route:-none} failed, status $st"' EXIT
+
 here=$(cd "$(dirname "$0")" && pwd)
 
 state_dir="$HOME/.local/state/tsuji" debug_profile=chrome-profile-debug everyday_profile=chrome-profile
 app_host="" app_id=""
-front() { echo "front $1"; }
+front() { echo "front $1" >&4; }
 conf="${TSUJI_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/tsuji/config}"
 if [ -r "$conf" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
@@ -44,7 +71,7 @@ case "$state_dir" in \~/*) state_dir="$HOME/${state_dir#\~/}" ;; esac
 route="${TSUJI_ROUTE:-}"
 case "$route" in
   app|debug|safari|everyday) ;;
-  *) echo "route.sh opens what tsuji decided (TSUJI_ROUTE=app|debug|safari|everyday); run tsuji --route <url>" >&2; exit 2 ;;
+  *) route=""; say "route.sh opens what tsuji decided (TSUJI_ROUTE=app|debug|safari|everyday); run tsuji --route <url>"; exit 2 ;;
 esac
 
 if [ "$route" = safari ]; then
@@ -52,7 +79,7 @@ if [ "$route" = safari ]; then
   if [ "$url" = --activate ]; then open -a Safari; else open -a Safari "$url"; fi
   pid=$(pgrep -x Safari | head -1 || true)
   [ -z "$pid" ] || front "$pid"
-  echo "Safari has it (Safari picks the profile)" >&2; exit 0
+  say "Safari has it (Safari picks the profile)"; exit 0
 fi
 
 dprof="$state_dir/$debug_profile"
@@ -66,8 +93,11 @@ if [ "$route" = app ]; then
   dpid=$(browser_pid "$dprof")
   dport=""; [ -z "$dpid" ] || dport=$(devtools_port "$dpid")
   bun="${TSUJI_BUN:-$HOME/.nix-profile/bin/bun}"
-  if [ -n "$dport" ] && [ -x "$bun" ] && "$bun" "$here/app-reuse.ts" "$dport" "$url" "$app_host"; then front "$dpid"; exit 0; fi
-  exec open -na "Google Chrome" --args --user-data-dir="$dprof" --app-id="$app_id" --app-launch-url-for-shortcuts-menu-item="$url"
+  if [ -n "$dport" ] && [ -x "$bun" ] && "$bun" "$here/app-reuse.ts" "$dport" "$url" "$app_host"; then
+    front "$dpid"; say "app window in debug Chrome (pid $dpid) has it"; exit 0
+  fi
+  open -na "Google Chrome" --args --user-data-dir="$dprof" --app-id="$app_id" --app-launch-url-for-shortcuts-menu-item="$url"
+  say "app window started in debug Chrome"; exit 0
 fi
 
 if [ "$route" = debug ]; then profile="${AX_PROFILE:-$dprof}"; else profile="${AX_PROFILE:-$state_dir/$everyday_profile}"; fi
@@ -80,12 +110,12 @@ if [ "$route" = everyday ]; then
   # Running: a launch naming this profile hands the url to that Chrome and exits (`open -a` could pick the debug one).
   if [ -n "$pid" ]; then
     open -na "Google Chrome" --args --user-data-dir="$profile" "$url"
-    front "$pid"; echo "everyday Chrome (pid $pid) has it" >&2; exit 0
+    front "$pid"; say "everyday Chrome (pid $pid) has it"; exit 0
   fi
   # The most permissive accessibility mode from launch: every AXMode bit on, so the real tree is complete at once.
   open -na "Google Chrome" --args --user-data-dir="$profile" --force-renderer-accessibility=complete \
     --no-first-run --no-default-browser-check "$url"
-  echo "everyday Chrome started" >&2; exit 0
+  say "everyday Chrome started"; exit 0
 fi
 
 # Debug Chrome. Already running: open the url as a new tab through its DevTools port (a second `open -na` would hand off to the
@@ -94,8 +124,8 @@ if [ -n "$pid" ]; then
   port=$(devtools_port "$pid")
   if [ -n "$port" ]; then
     [ -s "$profile/DevToolsActivePort" ] || printf '%s\n/devtools/browser\n' "$port" > "$profile/DevToolsActivePort"
-    if curl -s -m 5 -X PUT "http://127.0.0.1:$port/json/new?$url" >/dev/null; then
-      front "$pid"; echo "debug Chrome on port $port has it" >&2; exit 0
+    if curl -s -m 5 -X PUT "http://127.0.0.1:$port/json/new?$url"; then
+      front "$pid"; say "debug Chrome on port $port has it"; exit 0
     fi
   fi
 fi
@@ -104,7 +134,7 @@ open -na "Google Chrome" --args --user-data-dir="$profile" --remote-debugging-po
   --force-renderer-accessibility=complete --no-first-run --no-default-browser-check "$url"
 i=0; while [ ! -s "$profile/DevToolsActivePort" ] && [ $i -lt 100 ]; do i=$((i+1)); sleep 0.1; done
 if [ -s "$profile/DevToolsActivePort" ]; then
-  echo "debug Chrome up on port $(head -1 "$profile/DevToolsActivePort")" >&2
+  say "debug Chrome up on port $(head -1 "$profile/DevToolsActivePort")"
 else
-  echo "debug Chrome did not report a port" >&2; exit 1
+  say "debug Chrome did not report a port"; exit 1
 fi

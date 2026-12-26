@@ -94,10 +94,15 @@
             sh ${src}/tests/route-table.sh ${lib.getExe core.cli} route
             touch $out
           '';
+          # What route.sh gives tsuji to log, with stand-ins for the programs it runs.
+          route-log = pkgs.runCommand "tsuji-route-log" { nativeBuildInputs = [ pkgs.coreutils ]; } ''
+            sh ${src}/tests/route-log.sh
+            touch $out
+          '';
           core-test = core.test;
           core-clippy = core.clippy;
           shellcheck = pkgs.runCommand "tsuji-shellcheck" { nativeBuildInputs = [ pkgs.shellcheck ]; } ''
-            shellcheck -s sh ${src}/app/route.sh ${src}/tests/route-table.sh ${src}/app/build-app.sh
+            shellcheck -s sh ${src}/app/route.sh ${src}/tests/route-table.sh ${src}/tests/route-log.sh ${src}/app/build-app.sh
             touch $out
           '';
         }
