@@ -12,7 +12,11 @@ it sends each to the right browser and brings that browser forward.
 - **Opener** (`app/route.sh`, bundled in `Contents/Resources`): opens the link where the core said (`TSUJI_ROUTE`); an open app
   window is reused through DevTools by `app-reuse.ts`.
 - **App** (`app/tsuji.swift`): no Dock icon, stays running. It asks the core, runs the opener and raises whatever pid it prints as
-  `front <pid>`, with `NSRunningApplication.activate`. No Apple Events, no Automation grant. Logs go to `~/Library/Logs/tsuji.log`.
+  `front <pid>`, with `NSRunningApplication.activate`. No Apple Events, no Automation grant.
+- **Log**: `~/Library/Logs/tsuji-routes.log`, readable by its owner only. A line holds a link's scheme and host and the browser that
+  took it, never its user, port, path, query or fragment. The host is kept as it is and can itself be private: an internal name, or
+  a customer's name in a subdomain. At 1 MiB the file becomes `tsuji-routes.1.log`, replacing the one before.
+  Earlier versions wrote `tsuji.log`; tsuji no longer writes or changes that file.
 
 **It holds no TCC grant.** It needs none.
 
@@ -41,6 +45,8 @@ links then go to Chrome. The app host ignores both variables. `tsuji route <url>
     nix run .#tsuji-core -- route <url>   # where the core sends a link, nothing launched
     sh app/build-app.sh                   # dry run: what --apply would do
     sh app/build-app.sh --apply           # ~/Applications/Tsuji.app, ad hoc signed, registered
+
+Merging a change installs nothing. Tsuji stays running, so quit and reopen Tsuji after installing: until then the old version runs.
 
 Making it the default browser is one more step, and macOS confirms it with its own prompt:
 
