@@ -3,7 +3,7 @@
 //
 // Raising a window is NSRunningApplication.activate, the same call bs-helpers' bs-front makes: no Apple Events, no Automation grant
 // (a route through System Events would need one). route.sh prints "front <pid>" on stdout for that; its other output,
-// and any failure, goes to ~/Library/Logs/tsuji.log.
+// and any failure, goes to ~/Library/Logs/tsuji-routes.log: a link's scheme and host and the browser that took it, no more of it.
 //
 //   tsuji                 the app (LSUIElement: no Dock icon, no menu); stays running so later links skip a launch
 //   tsuji --make-default  asks macOS to make tsuji the http, https and public.html handler. macOS confirms a new default browser
@@ -15,11 +15,19 @@ import CoreServices
 
 let bundleID = "systems.bounded.tsuji"
 
+// A log this size (bytes) becomes the one older log, so the two together stay near twice this.
+let logLimit = 1 << 20
+
+// Callers never pass a link, or text that may quote one: route.sh says which host a link was for. Only the owner can read the file.
 func logLine(_ s: String) {
-    let path = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Logs/tsuji.log")
-    if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
-    guard let h = FileHandle(forWritingAtPath: path) else { return }
-    h.seekToEndOfFile()
+    let base = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Logs/tsuji-routes")
+    let path = base + ".log"
+    var st = stat()
+    if stat(path, &st) == 0 && st.st_size >= logLimit { rename(path, base + ".1.log") }
+    let fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+    guard fd >= 0 else { return }
+    fchmod(fd, 0o600)
+    let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     h.write(Data("\(ISO8601DateFormatter().string(from: Date())) \(s)\n".utf8))
     h.closeFile()
 }
@@ -54,17 +62,20 @@ func route(_ arg: String, done: @escaping (Int32) -> Void = { _ in }) {
         DispatchQueue.main.async {
             for line in said.split(separator: "\n") {
                 let f = line.split(separator: " ")
-                guard f.count == 2, f[0] == "front", let pid = pid_t(f[1]), pid > 1 else { logLine("route said: \(line)"); continue }
+                guard f.count == 2, f[0] == "front", let pid = pid_t(f[1]), pid > 1 else { logLine("route \(decided): a line that is not front <pid>"); continue }
                 guard let app = NSRunningApplication(processIdentifier: pid) else { logLine("front \(pid): not running"); continue }
                 if !app.activate(options: [.activateAllWindows]) { logLine("front \(pid): activation refused") }
             }
             let trimmed = noise.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { logLine("\(arg): \(trimmed)") }
-            if proc.terminationStatus != 0 { logLine("\(arg): route \(decided) exited \(proc.terminationStatus)") }
+            if !trimmed.isEmpty { logLine(trimmed) }
+            else if proc.terminationStatus != 0 { logLine("route \(decided) exited \(proc.terminationStatus)") }
             done(proc.terminationStatus)
         }
     }
-    do { try p.run() } catch { logLine("\(arg): could not run route.sh: \(error)"); done(1) }
+    do { try p.run() } catch {
+        let e = error as NSError
+        logLine("route \(decided): could not run route.sh: \(e.domain) \(e.code)"); done(1)
+    }
 }
 
 final class Tsuji: NSObject, NSApplicationDelegate {
